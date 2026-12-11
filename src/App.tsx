@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import MapView from './components/MapView';
 import ResultsList from './components/ResultsList';
 import SearchPanel from './components/SearchPanel';
-import { fetchAvailabilityDataset, fetchSearchIndex } from './lib/data';
-import { lookupSearchTarget } from './lib/search';
+import { fetchAvailabilityDataset } from './lib/data';
+import { createLocationSearch } from './lib/search';
 import type {
   Coordinate,
   HotSpicyAvailabilityDatasetV1,
-  SearchIndexV1
+  SearchLookupResult
 } from './types/contracts';
 
 const DEFAULT_CENTER: Coordinate = {
@@ -37,7 +37,9 @@ function locationStatusCopy(
 
 export default function App() {
   const [dataset, setDataset] = useState<HotSpicyAvailabilityDatasetV1 | null>(null);
-  const [searchIndex, setSearchIndex] = useState<SearchIndexV1 | null>(null);
+  const [searchLocation] = useState(createLocationSearch);
+  const [searchMatches, setSearchMatches] = useState<SearchLookupResult[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
@@ -51,10 +53,9 @@ export default function App() {
   const locationSupported = typeof navigator !== 'undefined' && 'geolocation' in navigator;
 
   useEffect(() => {
-    Promise.all([fetchAvailabilityDataset(), fetchSearchIndex()])
-      .then(([availability, index]) => {
+    fetchAvailabilityDataset()
+      .then((availability) => {
         setDataset(availability);
-        setSearchIndex(index);
         setSelectedStoreId(availability.stores[0]?.storeId ?? null);
         setStatus('ready');
       })
@@ -107,23 +108,42 @@ export default function App() {
 
   const stores = dataset?.stores ?? [];
 
-  function handleSearchSubmit() {
-    if (!searchIndex) {
-      return;
-    }
-
-    const result = lookupSearchTarget(query, searchIndex);
-
-    if (!result) {
-      setLocationError('That ZIP or City, State is not present in the current offline search index.');
-      return;
-    }
-
-    locationRequestId.current += 1;
-    setIsLocating(false);
+  function applySearchMatch(result: SearchLookupResult) {
     setReference(result);
     setStoreFocus(null);
     setLocationError(null);
+    setSearchMatches([]);
+  }
+
+  async function handleSearchSubmit() {
+    const requestId = ++locationRequestId.current;
+    setIsLocating(false);
+    setIsSearching(true);
+    setLocationError(null);
+    setSearchMatches([]);
+
+    try {
+      const matches = await searchLocation(query);
+      if (requestId !== locationRequestId.current) {
+        return;
+      }
+
+      if (matches.length === 1) {
+        applySearchMatch(matches[0]);
+      } else if (matches.length > 1) {
+        setSearchMatches(matches);
+      } else {
+        setLocationError('No match found. Try a geographic ZIP code or Town, State.');
+      }
+    } catch {
+      if (requestId === locationRequestId.current) {
+        setLocationError('Unable to load the location index. Try searching again.');
+      }
+    } finally {
+      if (requestId === locationRequestId.current) {
+        setIsSearching(false);
+      }
+    }
   }
 
   function handleLocate() {
@@ -131,6 +151,8 @@ export default function App() {
       return;
     }
 
+    setIsSearching(false);
+    setSearchMatches([]);
     locate('Unable to get your location right now. Try again or search manually.');
   }
 
@@ -148,13 +170,13 @@ export default function App() {
         <section className="hero panel">
           <div className="eyebrow">Loading</div>
           <h1>Hot &apos;n Spicy Finder</h1>
-          <p className="lede">Loading the latest location cache and offline search index.</p>
+          <p className="lede">Loading the latest store locations.</p>
         </section>
       </main>
     );
   }
 
-  if (status === 'error' || !dataset || !searchIndex) {
+  if (status === 'error' || !dataset) {
     return (
       <main className="shell">
         <section className="hero panel">
@@ -166,7 +188,9 @@ export default function App() {
     );
   }
 
-  const statusMessage = locationStatusCopy(isLocating, locationError, reference?.label ?? null);
+  const statusMessage = isSearching
+    ? 'Searching for your location.'
+    : locationStatusCopy(isLocating, locationError, reference?.label ?? null);
   const generatedDate = new Date(dataset.generatedAt).toLocaleString();
 
   return (
@@ -188,9 +212,14 @@ export default function App() {
         <div className="sidebar">
           <SearchPanel
             query={query}
-            onQueryChange={setQuery}
+            onQueryChange={(value) => {
+              setQuery(value);
+              setSearchMatches([]);
+            }}
             onSubmit={handleSearchSubmit}
             onLocate={handleLocate}
+            matches={searchMatches}
+            onSelectMatch={applySearchMatch}
             statusMessage={statusMessage}
             locationSupported={locationSupported}
           />

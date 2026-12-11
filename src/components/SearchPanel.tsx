@@ -1,10 +1,13 @@
 import { FormEvent } from 'react';
+import type { SearchLookupResult } from '../types/contracts';
 
 interface SearchPanelProps {
   query: string;
   onQueryChange: (value: string) => void;
   onSubmit: () => void;
   onLocate: () => void;
+  matches: SearchLookupResult[];
+  onSelectMatch: (match: SearchLookupResult) => void;
   statusMessage: string;
   locationSupported: boolean;
 }
@@ -14,6 +17,8 @@ export default function SearchPanel({
   onQueryChange,
   onSubmit,
   onLocate,
+  matches,
+  onSelectMatch,
   statusMessage,
   locationSupported
 }: SearchPanelProps) {
@@ -56,7 +61,23 @@ export default function SearchPanel({
         </div>
       </form>
 
-      <p className="status-copy">{statusMessage}</p>
+      {matches.length > 0 ? (
+        <label className="field">
+          <span>Choose a matching town</span>
+          <select defaultValue="" onChange={(event) => onSelectMatch(matches[Number(event.target.value)])}>
+            <option value="" disabled>Select a town</option>
+            {matches.map((match, index) => (
+              <option key={`${match.label}-${match.lat}-${match.lng}`} value={index}>
+                {matches.some((other) => other !== match && other.label === match.label)
+                  ? `${match.label} (${match.lat.toFixed(4)}, ${match.lng.toFixed(4)})`
+                  : match.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <p className="status-copy" role="status">{statusMessage}</p>
+      )}
     </section>
   );
 }

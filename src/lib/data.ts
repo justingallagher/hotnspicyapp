@@ -1,4 +1,4 @@
-import type { HotSpicyAvailabilityDatasetV1, SearchIndexV1 } from '../types/contracts';
+import type { HotSpicyAvailabilityDatasetV1, UsPlaces, UsZips } from '../types/contracts';
 
 function dataUrl(fileName: string) {
   return `${import.meta.env.BASE_URL}data/${fileName}`;
@@ -18,7 +18,11 @@ export function fetchAvailabilityDataset() {
   return fetchJson<HotSpicyAvailabilityDatasetV1>('hot-n-spicy-mcchicken.v1.json');
 }
 
-export function fetchSearchIndex() {
-  return fetchJson<SearchIndexV1>('us-search-index.v1.json');
+export function fetchUsZips() {
+  return fetchJson<UsZips>('us-zcta.v1.json');
+}
+
+export function fetchUsPlaces(shard: string) {
+  return fetchJson<UsPlaces>(`us-places.v1/${shard}.json`);
 }
 

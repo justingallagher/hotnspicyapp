@@ -28,33 +28,11 @@ export interface HotSpicyAvailabilityDatasetV1 {
   stores: HotSpicyAvailabilityStore[];
 }
 
-export interface SearchIndexPostalCode {
-  postalCode: string;
-  city: string;
-  state: string;
-  lat: number;
-  lng: number;
-  storeCount: number;
-}
+export type UsZips = Record<string, [lat: number, lng: number] | undefined>;
 
-export interface SearchIndexCity {
-  slug: string;
-  city: string;
-  state: string;
-  lat: number;
-  lng: number;
-  storeCount: number;
-}
-
-export interface SearchIndexV1 {
-  version: '1';
-  generatedAt: string;
-  coverage: {
-    country: string;
-    description: string;
-  };
-  postalCodes: SearchIndexPostalCode[];
-  cities: SearchIndexCity[];
+export interface UsPlaces {
+  states: Record<string, string>;
+  places: [name: string, state: string, county: string, lat: number, lng: number][];
 }
 
 export interface SearchLookupResult {

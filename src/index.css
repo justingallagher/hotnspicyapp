@@ -130,12 +130,17 @@ h2 {
   color: var(--muted);
 }
 
-.field input {
+.field input,
+.field select {
   width: 100%;
   border-radius: 16px;
   border: 1px solid rgba(98, 61, 40, 0.18);
   padding: 14px 16px;
   background: rgba(255, 255, 255, 0.82);
+}
+
+.search-panel > .field {
+  margin-top: 14px;
 }
 
 .search-actions {

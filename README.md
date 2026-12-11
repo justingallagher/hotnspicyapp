@@ -4,7 +4,7 @@ A static React + Vite web app that visualizes McDonald's locations in the United
 
 ## Architecture
 
-- `src/`: mobile-first React UI with Leaflet map, geolocation-first centering, ZIP/city fallback search, and a distance-sorted result list.
+- `src/`: mobile-first React UI with Leaflet map, geolocation-first centering, nationwide offline ZIP/town search, and a distance-sorted result list.
 - `public/data/`: deployed JSON cache consumed by the frontend.
 - `scripts/refresh-data.mjs`: generates the static datasets.
 - `.github/workflows/deploy-pages.yml`: builds the app from the committed repo state and deploys it to GitHub Pages.
@@ -34,6 +34,8 @@ A static React + Vite web app that visualizes McDonald's locations in the United
 
 ### `us-search-index.v1.json`
 
+Legacy store-derived index produced by the cache refresh. The map uses the separate geographic files below.
+
 ```json
 {
   "version": "1",
@@ -45,6 +47,16 @@ A static React + Vite web app that visualizes McDonald's locations in the United
   "postalCodes": [],
   "cities": []
 }
+```
+
+### Nationwide offline search
+
+The map loads `public/data/us-zcta.v1.json` for ZIP searches and one file under `public/data/us-places.v1/` for town searches. These files come from the [2026 Census ZCTA Gazetteer](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.2026.html) and the [November 2026 USGS GNIS Populated Places extract](https://www.usgs.gov/us-board-on-geographic-names/download-gnis-data). Searches use geographic coordinates independently of the restaurant cache. The selected coordinates set both the blue dot and the origin for straight-line mileage. Postal codes without a corresponding Census ZCTA are outside coverage.
+
+To regenerate the files, download both ZIP archives from those source pages and run:
+
+```bash
+node scripts/build-us-geography.mjs 2026_Gaz_zcta_national.zip PopulatedPlaces_National_Text.zip
 ```
 
 ## Local Development

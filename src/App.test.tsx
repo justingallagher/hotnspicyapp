@@ -40,32 +40,13 @@ const availabilityDataset = {
   ]
 };
 
-const searchIndex = {
-  version: '1',
-  generatedAt: '2026-04-18T00:00:00.000Z',
-  coverage: {
-    country: 'US',
-    description: 'Search coverage'
-  },
-  postalCodes: [
-    {
-      postalCode: '60607',
-      city: 'Chicago',
-      state: 'IL',
-      lat: 41.878,
-      lng: -87.63,
-      storeCount: 1
-    }
-  ],
-  cities: [
-    {
-      slug: 'chicago-il',
-      city: 'Chicago',
-      state: 'IL',
-      lat: 41.878,
-      lng: -87.63,
-      storeCount: 1
-    }
+const zips = { '60607': [41.878, -87.63], '68746': [42.80964, -98.43744] };
+const places = {
+  states: { IL: 'Illinois', MA: 'Massachusetts', NE: 'Nebraska' },
+  places: [
+    ['Monowi', 'NE', 'Boyd', 42.82861, -98.3298],
+    ['Springfield', 'IL', 'Sangamon', 39.7817, -89.6501],
+    ['Springfield', 'MA', 'Hampden', 42.1015, -72.5898]
   ]
 };
 
@@ -82,7 +63,7 @@ describe('App', () => {
         const url = String(input);
         const payload = url.includes('hot-n-spicy')
           ? availabilityDataset
-          : searchIndex;
+          : url.endsWith('us-zcta.v1.json') ? zips : places;
 
         return Promise.resolve({
           ok: true,
@@ -149,5 +130,32 @@ describe('App', () => {
     expect(map).toHaveAttribute('data-reference-lat', '41.9');
     expect(map).toHaveAttribute('data-lat', '41.9');
     expect(screen.getByText('2.6 mi')).toBeInTheDocument();
+  });
+
+  it('sets the blue-dot reference and mileage for ZIPs and towns with no cached store', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const map = await screen.findByTestId('map-view');
+    const input = screen.getByLabelText(/ZIP code or City, State/i);
+    const submit = screen.getByRole('button', { name: 'Search Area' });
+
+    await user.type(input, '68746');
+    await user.click(submit);
+    expect(await screen.findByText('554 mi')).toBeInTheDocument();
+    expect(map).toHaveAttribute('data-reference-lat', '42.80964');
+
+    await user.clear(input);
+    await user.type(input, 'Monowi, NE');
+    await user.click(submit);
+    expect(await screen.findByText('549 mi')).toBeInTheDocument();
+    expect(map).toHaveAttribute('data-reference-lat', '42.82861');
+
+    await user.clear(input);
+    await user.type(input, 'Springfield');
+    await user.click(submit);
+    const matches = await screen.findByRole('combobox', { name: 'Choose a matching town' });
+    await user.selectOptions(matches, 'Springfield, MA (Hampden)');
+    expect(await screen.findByText('773 mi')).toBeInTheDocument();
+    expect(map).toHaveAttribute('data-reference-lat', '42.1015');
   });
 });

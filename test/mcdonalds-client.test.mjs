@@ -6,8 +6,6 @@ import {
   fetchJson,
   getAvailableMenuProductCodes,
   getOutageProductCodes,
-  hasTargetItemFromMenuProducts,
-  hasTargetItemFromOutages,
   hasTargetItemFromRestaurantDetails,
   normalizeUsRestaurantDetailsStoreFields,
   normalizeUsStoreSearchResponse
@@ -30,13 +28,6 @@ test('decodeClientIdFromBasicToken extracts the client id from the basic token',
   assert.equal(decodeClientIdFromBasicToken(token), 'my-client-id');
 });
 
-test('hasTargetItemFromOutages returns true when one target code is not in outages', () => {
-  const outageCodes = ['10', '12'];
-
-  assert.equal(hasTargetItemFromOutages(outageCodes, ['4711']), true);
-  assert.equal(hasTargetItemFromOutages(outageCodes, ['10']), false);
-});
-
 test('getAvailableMenuProductCodes flattens menu products across menu types', () => {
   const payload = {
     response: {
@@ -52,11 +43,12 @@ test('getAvailableMenuProductCodes flattens menu products across menu types', ()
   assert.deepEqual(getAvailableMenuProductCodes(payload), ['10', '12', '15', '20']);
 });
 
-test('hasTargetItemFromMenuProducts requires the target code to be on the menu', () => {
-  const availableMenuCodes = ['10', '12', '15'];
-
-  assert.equal(hasTargetItemFromMenuProducts(availableMenuCodes, ['15']), true);
-  assert.equal(hasTargetItemFromMenuProducts(availableMenuCodes, ['99']), false);
+test('availability requires the same target code to be on the menu and out of the outage list', () => {
+  const payload = {
+    response: { restaurant: { availableMenuProducts: { 1: [10, 15] }, catalog: { outageProductCodes: [10] } } }
+  };
+  assert.equal(hasTargetItemFromRestaurantDetails(payload, ['10', '99']), false);
+  assert.equal(hasTargetItemFromRestaurantDetails(payload, ['10', '15']), true);
 });
 
 test('normalizeUsStoreSearchResponse maps authenticated store search payloads', () => {

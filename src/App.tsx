@@ -3,7 +3,6 @@ import MapView from './components/MapView';
 import ResultsList from './components/ResultsList';
 import SearchPanel from './components/SearchPanel';
 import { fetchAvailabilityDataset } from './lib/data';
-import { createLocationSearch } from './lib/search';
 import type {
   Coordinate,
   HotSpicyAvailabilityDatasetV1,
@@ -37,10 +36,6 @@ function locationStatusCopy(
 
 export default function App() {
   const [dataset, setDataset] = useState<HotSpicyAvailabilityDatasetV1 | null>(null);
-  const [searchLocation] = useState(createLocationSearch);
-  const [searchMatches, setSearchMatches] = useState<SearchLookupResult[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const [query, setQuery] = useState('');
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
   const [isLocating, setIsLocating] = useState(true);
@@ -108,50 +103,16 @@ export default function App() {
 
   const stores = dataset?.stores ?? [];
 
-  function applySearchMatch(result: SearchLookupResult) {
-    setReference(result);
-    setStoreFocus(null);
+  function handleSearchStart() {
+    locationRequestId.current += 1;
+    setIsLocating(false);
     setLocationError(null);
-    setSearchMatches([]);
   }
 
   function handleSelectMatch(result: SearchLookupResult) {
-    locationRequestId.current += 1;
-    setIsLocating(false);
-    setIsSearching(false);
-    setQuery(result.inputValue ?? result.label);
-    applySearchMatch(result);
-  }
-
-  async function handleSearchSubmit() {
-    const requestId = ++locationRequestId.current;
-    setIsLocating(false);
-    setIsSearching(true);
-    setLocationError(null);
-    setSearchMatches([]);
-
-    try {
-      const matches = await searchLocation(query);
-      if (requestId !== locationRequestId.current) {
-        return;
-      }
-
-      if (matches.length === 1) {
-        applySearchMatch(matches[0]);
-      } else if (matches.length > 1) {
-        setSearchMatches(matches);
-      } else {
-        setLocationError('No match found. Try a geographic ZIP code or Town, State.');
-      }
-    } catch {
-      if (requestId === locationRequestId.current) {
-        setLocationError('Unable to load the location index. Try searching again.');
-      }
-    } finally {
-      if (requestId === locationRequestId.current) {
-        setIsSearching(false);
-      }
-    }
+    handleSearchStart();
+    setReference(result);
+    setStoreFocus(null);
   }
 
   function handleLocate() {
@@ -159,8 +120,6 @@ export default function App() {
       return;
     }
 
-    setIsSearching(false);
-    setSearchMatches([]);
     locate('Unable to get your location right now. Try again or search manually.');
   }
 
@@ -196,9 +155,7 @@ export default function App() {
     );
   }
 
-  const statusMessage = isSearching
-    ? 'Searching for your location.'
-    : locationStatusCopy(isLocating, locationError, reference?.label ?? null);
+  const statusMessage = locationStatusCopy(isLocating, locationError, reference?.label ?? null);
   const generatedDate = new Date(dataset.generatedAt).toLocaleString();
 
   return (
@@ -219,16 +176,8 @@ export default function App() {
       <section className="content-grid">
         <div className="sidebar">
           <SearchPanel
-            query={query}
-            onQueryChange={(value) => {
-              setQuery(value);
-              setSearchMatches([]);
-            }}
-            onSubmit={handleSearchSubmit}
+            onSearchStart={handleSearchStart}
             onLocate={handleLocate}
-            matches={searchMatches}
-            onDismissMatches={() => setSearchMatches([])}
-            suggestTowns={searchLocation}
             onSelectMatch={handleSelectMatch}
             statusMessage={statusMessage}
             locationSupported={locationSupported}

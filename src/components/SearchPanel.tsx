@@ -1,15 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
+import { createLocationSearch } from '../lib/search';
 import type { SearchLookupResult } from '../types/contracts';
 
 interface SearchPanelProps {
-  query: string;
-  onQueryChange: (value: string) => void;
-  onSubmit: () => void;
+  onSearchStart: () => void;
   onLocate: () => void;
-  matches: SearchLookupResult[];
-  onDismissMatches: () => void;
-  suggestTowns: (query: string, mode: 'suggest') => Promise<SearchLookupResult[]>;
   onSelectMatch: (match: SearchLookupResult) => void;
   statusMessage: string;
   locationSupported: boolean;
@@ -22,27 +18,25 @@ function optionLabel(match: SearchLookupResult, options: SearchLookupResult[]) {
 }
 
 export default function SearchPanel({
-  query,
-  onQueryChange,
-  onSubmit,
+  onSearchStart,
   onLocate,
-  matches,
-  onDismissMatches,
-  suggestTowns,
   onSelectMatch,
   statusMessage,
   locationSupported
 }: SearchPanelProps) {
   const inputId = useId();
   const listId = `${inputId}-towns`;
+  const [searchLocation] = useState(createLocationSearch);
+  const [query, setQuery] = useState('');
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const [suggestions, setSuggestions] = useState<SearchLookupResult[]>([]);
+  const [options, setOptions] = useState<SearchLookupResult[]>([]);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const searchRequestId = useRef(0);
   const input = useRef<HTMLInputElement | null>(null);
   const activeOption = useRef<HTMLLIElement | null>(null);
-  const hasMatches = matches.length > 0;
-  const options = hasMatches ? matches : suggestions;
-  const isExpanded = hasMatches || (showSuggestions && suggestions.length > 0);
+  const isExpanded = options.length > 0;
 
   useEffect(() => {
     if (!showSuggestions) {
@@ -51,9 +45,9 @@ export default function SearchPanel({
 
     let canceled = false;
     const timer = window.setTimeout(() => {
-      void suggestTowns(query, 'suggest').then((results) => {
+      void searchLocation(query, 'suggest').then((results) => {
         if (!canceled) {
-          setSuggestions(results);
+          setOptions(results);
         }
       }).catch(() => {
         // A failed suggestion request can be retried by submitting the search.
@@ -64,29 +58,34 @@ export default function SearchPanel({
       canceled = true;
       window.clearTimeout(timer);
     };
-  }, [query, showSuggestions, suggestTowns]);
+  }, [query, showSuggestions, searchLocation]);
 
   useEffect(() => {
     activeOption.current?.scrollIntoView?.({ block: 'nearest' });
   }, [activeIndex]);
 
   useEffect(() => {
-    if (hasMatches) {
+    if (isExpanded && !showSuggestions) {
       input.current?.focus();
     }
-  }, [hasMatches]);
+  }, [isExpanded, showSuggestions]);
 
   function closeSuggestions() {
     setShowSuggestions(false);
-    setSuggestions([]);
+    setOptions([]);
     setActiveIndex(-1);
-    if (hasMatches) {
-      onDismissMatches();
-    }
+  }
+
+  function resetSearch() {
+    searchRequestId.current += 1;
+    setIsSearching(false);
+    setSearchError(null);
+    closeSuggestions();
   }
 
   function chooseSuggestion(match: SearchLookupResult) {
-    closeSuggestions();
+    resetSearch();
+    setQuery(match.inputValue ?? match.label);
     onSelectMatch(match);
   }
 
@@ -107,10 +106,36 @@ export default function SearchPanel({
     }
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const requestId = ++searchRequestId.current;
     closeSuggestions();
-    onSubmit();
+    setIsSearching(true);
+    setSearchError(null);
+    onSearchStart();
+
+    try {
+      const matches = await searchLocation(query);
+      if (requestId !== searchRequestId.current) {
+        return;
+      }
+
+      if (matches.length === 1) {
+        onSelectMatch(matches[0]);
+      } else if (matches.length > 1) {
+        setOptions(matches);
+      } else {
+        setSearchError('No match found. Try a geographic ZIP code or Town, State.');
+      }
+    } catch {
+      if (requestId === searchRequestId.current) {
+        setSearchError('Unable to load the location index. Try searching again.');
+      }
+    } finally {
+      if (requestId === searchRequestId.current) {
+        setIsSearching(false);
+      }
+    }
   }
 
   return (
@@ -129,12 +154,11 @@ export default function SearchPanel({
             ref={input}
             value={query}
             onChange={(event) => {
-              setSuggestions([]);
-              setActiveIndex(-1);
+              resetSearch();
               setShowSuggestions(true);
-              onQueryChange(event.target.value);
+              setQuery(event.target.value);
             }}
-            onFocus={() => setShowSuggestions(!hasMatches)}
+            onFocus={() => setShowSuggestions(!isExpanded && !isSearching)}
             onBlur={closeSuggestions}
             onKeyDown={handleKeyDown}
             placeholder="60607 or Chicago, IL"
@@ -171,7 +195,10 @@ export default function SearchPanel({
           <button
             className="ghost-button"
             type="button"
-            onClick={onLocate}
+            onClick={() => {
+              resetSearch();
+              onLocate();
+            }}
             disabled={!locationSupported}
           >
             Use My Location
@@ -179,7 +206,9 @@ export default function SearchPanel({
         </div>
       </form>
 
-      <p className="status-copy" role="status">{statusMessage}</p>
+      <p className="status-copy" role="status">
+        {isSearching ? 'Searching for your location.' : searchError ?? statusMessage}
+      </p>
     </section>
   );
 }

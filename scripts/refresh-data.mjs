@@ -13,13 +13,14 @@ import {
   parseTargetProductCodes
 } from './lib/mcdonalds-client.mjs';
 import {
-  AuthenticationRecoveryError,
+  DEFAULT_MAX_CONSECUTIVE_AUTH_FAILURES,
+  DEFAULT_MIN_REMAINING_ITEMS_TO_ABORT,
+  DEFAULT_TOKEN_MAX_AGE_MS,
+  createAuthFailureTracker,
   createBearerTokenManager,
   isAuthenticationRecoveryError,
-  requestWithBearerToken,
-  shouldAbortAfterAuthFailure
+  requestWithBearerToken
 } from './lib/auth-session.mjs';
-import { buildSearchIndex } from './lib/search-index.mjs';
 import { buildSweepPoints, dedupeStores } from './lib/store-discovery.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -27,25 +28,18 @@ const repoRoot = path.resolve(__dirname, '..');
 const publicDataDir = path.join(repoRoot, 'public', 'data');
 const fallbackPath = path.join(repoRoot, 'scripts', 'data', 'us-store-fallback.v1.json');
 const DEFAULT_MARKET_ID = 'US';
-const TOKEN_MAX_AGE_MS = Number(process.env.MCD_TOKEN_MAX_AGE_MS ?? 10 * 60 * 1000);
-const MAX_CONSECUTIVE_AUTH_FAILURES = Number(process.env.MAX_CONSECUTIVE_AUTH_FAILURES ?? 3);
-const MIN_REMAINING_ITEMS_TO_ABORT = Number(process.env.MIN_REMAINING_ITEMS_TO_ABORT ?? 3);
-
-function mustAbortAfterAuthFailure(consecutiveFailures, remainingItems) {
-  return shouldAbortAfterAuthFailure({
-    consecutiveFailures,
-    remainingItems,
-    maxConsecutiveFailures: MAX_CONSECUTIVE_AUTH_FAILURES,
-    minRemainingItems: MIN_REMAINING_ITEMS_TO_ABORT
-  });
-}
+const TOKEN_MAX_AGE_MS = Number(process.env.MCD_TOKEN_MAX_AGE_MS ?? DEFAULT_TOKEN_MAX_AGE_MS);
+const authFailureLimits = {
+  maxConsecutiveFailures: Number(process.env.MAX_CONSECUTIVE_AUTH_FAILURES ?? DEFAULT_MAX_CONSECUTIVE_AUTH_FAILURES),
+  minRemainingItems: Number(process.env.MIN_REMAINING_ITEMS_TO_ABORT ?? DEFAULT_MIN_REMAINING_ITEMS_TO_ABORT)
+};
 
 async function discoverStoresFromAuthenticatedSearch({ tokenManager, clientId }) {
   const sweepPoints = buildSweepPoints({
     step: Number(process.env.LOCATOR_SWEEP_STEP ?? '1')
   });
   const discoveredStores = [];
-  let consecutiveAuthFailures = 0;
+  const authFailures = createAuthFailureTracker('search points', authFailureLimits);
 
   for (const [pointIndex, point] of sweepPoints.entries()) {
     try {
@@ -59,20 +53,9 @@ async function discoverStoresFromAuthenticatedSearch({ tokenManager, clientId })
       ));
 
       normalizeUsStoreSearchResponse(payload, DEFAULT_MARKET_ID).forEach((store) => discoveredStores.push(store));
-      consecutiveAuthFailures = 0;
+      authFailures.reset();
     } catch (error) {
-      if (isAuthenticationRecoveryError(error)) {
-        consecutiveAuthFailures += 1;
-        const remainingPoints = sweepPoints.length - pointIndex - 1;
-
-        if (mustAbortAfterAuthFailure(consecutiveAuthFailures, remainingPoints)) {
-          throw new AuthenticationRecoveryError(
-            `Authentication recovery failed for ${consecutiveAuthFailures} consecutive search points with ${remainingPoints} remaining.`,
-            { cause: error }
-          );
-        }
-      }
-
+      authFailures.record(error, sweepPoints.length - pointIndex - 1);
       console.warn(`Authenticated store sweep failed for ${point.lat}, ${point.lng}:`, error.message);
     }
   }
@@ -98,7 +81,7 @@ async function enrichStoreAvailability(stores, targetProductCodes, tokenManager,
   }
 
   const results = [];
-  let consecutiveAuthFailures = 0;
+  const authFailures = createAuthFailureTracker('stores', authFailureLimits);
 
   for (const [storeIndex, store] of stores.entries()) {
     try {
@@ -119,20 +102,9 @@ async function enrichStoreAvailability(stores, targetProductCodes, tokenManager,
         lastCheckedAt,
         sourceMethod: 'mcbroken-us-menu+outages'
       });
-      consecutiveAuthFailures = 0;
+      authFailures.reset();
     } catch (error) {
-      if (isAuthenticationRecoveryError(error)) {
-        consecutiveAuthFailures += 1;
-        const remainingStores = stores.length - storeIndex - 1;
-
-        if (mustAbortAfterAuthFailure(consecutiveAuthFailures, remainingStores)) {
-          throw new AuthenticationRecoveryError(
-            `Authentication recovery failed for ${consecutiveAuthFailures} consecutive stores with ${remainingStores} remaining.`,
-            { cause: error }
-          );
-        }
-      }
-
+      authFailures.record(error, stores.length - storeIndex - 1);
       console.warn(`Failed to refresh store ${store.storeId}:`, error.message);
       results.push({
         ...store,
@@ -209,14 +181,8 @@ async function main() {
       ? "Generated from McDonald's US authenticated store search and outage data."
       : 'Generated from the committed sample fallback because BASIC_TOKEN_US was not configured.'
   );
-  const searchIndex = buildSearchIndex(storesWithAvailability, generatedAt);
-
-  await Promise.all([
-    writeDataset('hot-n-spicy-mcchicken.v1.json', availabilityDataset),
-    writeDataset('us-search-index.v1.json', searchIndex)
-  ]);
-
-  console.log(`Wrote ${availabilityDataset.storeCount} matching stores and ${searchIndex.postalCodes.length} postal centroids.`);
+  await writeDataset('hot-n-spicy-mcchicken.v1.json', availabilityDataset);
+  console.log(`Wrote ${availabilityDataset.storeCount} matching stores.`);
 }
 
 main().catch((error) => {

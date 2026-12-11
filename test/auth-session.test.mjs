@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AuthenticationRecoveryError,
+  createAuthFailureTracker,
   createBearerTokenManager,
-  requestWithBearerToken,
-  shouldAbortAfterAuthFailure
+  requestWithBearerToken
 } from '../scripts/lib/auth-session.mjs';
 
 function unauthorizedError() {
@@ -61,16 +61,21 @@ test('authenticated request reports recovery failure when the refreshed token is
 });
 
 test('auth failure policy tolerates isolated failures and failures near the end', () => {
-  assert.equal(shouldAbortAfterAuthFailure({
-    consecutiveFailures: 1,
-    remainingItems: 100
-  }), false);
-  assert.equal(shouldAbortAfterAuthFailure({
-    consecutiveFailures: 3,
-    remainingItems: 2
-  }), false);
-  assert.equal(shouldAbortAfterAuthFailure({
-    consecutiveFailures: 3,
-    remainingItems: 3
-  }), true);
+  const error = new AuthenticationRecoveryError('Unable to refresh token');
+  const tracker = createAuthFailureTracker('stores');
+  tracker.record(error, 100);
+  tracker.reset();
+  tracker.record(error, 5);
+  tracker.record(new Error('Unrelated failure'), 4);
+  tracker.record(error, 4);
+  assert.throws(() => tracker.record(error, 3), {
+    name: 'AuthenticationRecoveryError',
+    message: 'Authentication recovery failed for 3 consecutive stores with 3 remaining.',
+    cause: error
+  });
+
+  const nearEnd = createAuthFailureTracker('search points');
+  nearEnd.record(error, 4);
+  nearEnd.record(error, 3);
+  assert.doesNotThrow(() => nearEnd.record(error, 2));
 });

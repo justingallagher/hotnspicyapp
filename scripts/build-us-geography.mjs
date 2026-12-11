@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { placeShard } from '../shared/place-search.mjs';
 
 const [censusArchive, usgsArchive] = process.argv.slice(2);
 if (!censusArchive || !usgsArchive) {
@@ -65,8 +66,7 @@ for (const [name, featureClass, stateName, stateCode, county, lat, lng] of readR
     continue;
   }
   states[state] = stateName;
-  const initial = name.normalize('NFD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')[0];
-  const shard = placeRows.get(initial) ?? placeRows.get('other');
+  const shard = placeRows.get(placeShard(name));
   shard.add(JSON.stringify([name, state, county, ...coordinates(lat, lng)]));
 }
 

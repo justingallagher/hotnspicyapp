@@ -1,9 +1,6 @@
+import { normalizePlaceName as normalizeName, placeShard } from '../../shared/place-search.mjs';
 import { fetchUsPlaces, fetchUsZips } from './data';
 import type { SearchLookupResult, UsPlaces, UsZips } from '../types/contracts';
-
-function normalizeName(value: string) {
-  return value.normalize('NFD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-}
 
 export function findZipTarget(zip: string, index: UsZips): SearchLookupResult[] {
   const point = index[zip];
@@ -76,7 +73,8 @@ export function createLocationSearch() {
 
   return async (query: string, mode?: 'suggest'): Promise<SearchLookupResult[]> => {
     const suggest = mode === 'suggest';
-    const town = normalizeName(query.split(',')[0]);
+    const townInput = query.split(',')[0];
+    const town = normalizeName(townInput);
     if (suggest && (town.length < 2 || !/\p{L}/u.test(town))) {
       return [];
     }
@@ -89,11 +87,10 @@ export function createLocationSearch() {
       return findZipTarget(zip, await zipIndex);
     }
 
-    const initial = town[0];
-    if (!initial) {
+    if (!town) {
       return [];
     }
-    const shard = /^[a-z]$/.test(initial) ? initial : 'other';
+    const shard = placeShard(townInput);
     let index = placeIndexes.get(shard);
     if (!index) {
       index = fetchUsPlaces(shard).catch((error) => {

@@ -98,11 +98,28 @@ export async function requestWithBearerToken(tokenManager, request) {
   }
 }
 
-export function shouldAbortAfterAuthFailure({
-  consecutiveFailures,
-  remainingItems,
+export function createAuthFailureTracker(itemLabel, {
   maxConsecutiveFailures = DEFAULT_MAX_CONSECUTIVE_AUTH_FAILURES,
   minRemainingItems = DEFAULT_MIN_REMAINING_ITEMS_TO_ABORT
-}) {
-  return consecutiveFailures >= maxConsecutiveFailures && remainingItems >= minRemainingItems;
+} = {}) {
+  let consecutiveFailures = 0;
+
+  return {
+    reset() {
+      consecutiveFailures = 0;
+    },
+    record(error, remainingItems) {
+      if (!isAuthenticationRecoveryError(error)) {
+        return;
+      }
+
+      consecutiveFailures += 1;
+      if (consecutiveFailures >= maxConsecutiveFailures && remainingItems >= minRemainingItems) {
+        throw new AuthenticationRecoveryError(
+          `Authentication recovery failed for ${consecutiveFailures} consecutive ${itemLabel} with ${remainingItems} remaining.`,
+          { cause: error }
+        );
+      }
+    }
+  };
 }

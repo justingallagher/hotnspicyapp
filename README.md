@@ -32,23 +32,6 @@ A static React + Vite web app that visualizes McDonald's locations in the United
 }
 ```
 
-### `us-search-index.v1.json`
-
-Legacy store-derived index produced by the cache refresh. The map uses the separate geographic files below.
-
-```json
-{
-  "version": "1",
-  "generatedAt": "2026-04-18T00:00:00.000Z",
-  "coverage": {
-    "country": "US",
-    "description": "Static ZIP and city centroids derived from discovered stores"
-  },
-  "postalCodes": [],
-  "cities": []
-}
-```
-
 ### Nationwide offline search
 
 The map loads `public/data/us-zcta.v1.json` for ZIP searches and one file under `public/data/us-places.v1/` for town searches. These files come from the [2026 Census ZCTA Gazetteer](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.2026.html) and the [November 2026 USGS GNIS Populated Places extract](https://www.usgs.gov/us-board-on-geographic-names/download-gnis-data). Searches use geographic coordinates independently of the restaurant cache. The selected coordinates set both the blue dot and the origin for straight-line mileage. Postal codes without a corresponding Census ZCTA are outside coverage.
@@ -110,11 +93,9 @@ The refresh script:
    The default `LOCATOR_SWEEP_STEP` is `1`, which keeps discovery from over-sampling only around coarse grid centers.
 3. Deduplicates stores into a single catalog.
 4. Reads store outage data from the authenticated US restaurant detail endpoint.
-5. Marks Hot 'n Spicy availability by checking whether the configured product codes are absent from `catalog.outageProductCodes`.
+5. Marks Hot 'n Spicy availability when a configured product code is on the menu and that same code is absent from `catalog.outageProductCodes`.
 6. Aborts without publishing partial data after three consecutive unrecovered authentication failures when at least three checks remain.
-7. Writes:
-   - `public/data/hot-n-spicy-mcchicken.v1.json`
-   - `public/data/us-search-index.v1.json`
+7. Writes `public/data/hot-n-spicy-mcchicken.v1.json`.
 
 ## Caveats
 

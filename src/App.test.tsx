@@ -185,4 +185,28 @@ describe('App', () => {
     expect(map).toHaveAttribute('data-reference-lat', '42.1015');
     expect(screen.getByText('773 mi')).toBeInTheDocument();
   });
+
+  it('ignores a submitted ZIP lookup when the user has started a different search', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const map = await screen.findByTestId('map-view');
+    const input = screen.getByRole('combobox', { name: /ZIP code or City, State/i });
+    let finishZipFetch!: (response: Response) => void;
+    const pendingZip = new Promise<Response>((resolve) => {
+      finishZipFetch = resolve;
+    });
+    vi.mocked(fetch).mockReturnValueOnce(pendingZip);
+
+    await user.type(input, '68746');
+    await user.click(screen.getByRole('button', { name: 'Search Area' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Searching for your location.');
+
+    await user.clear(input);
+    await user.type(input, 'Mon');
+    await act(async () => finishZipFetch(new Response(JSON.stringify(zips))));
+    expect(map).not.toHaveAttribute('data-reference-lat');
+
+    await user.click(await screen.findByRole('option', { name: 'Monowi, NE' }));
+    expect(map).toHaveAttribute('data-reference-lat', '42.82861');
+  });
 });

@@ -74,6 +74,14 @@ To generate live data in GitHub Actions, add:
 
 - `BASIC_TOKEN_US`: base64-encoded McDonald's US app basic token used to mint a short-lived bearer token.
 
+### Get or update `BASIC_TOKEN_US`
+
+1. Download and install Proxyman on your iOS device, then start a capture.
+2. Log in to the McDonald's app.
+3. In Proxyman, find the `POST` request to `/v1/security/auth/token` on `us-prod.api.mcd.com`.
+4. Open the request headers and find `Authorization`. Its value should start with `Basic `.
+5. Copy only the value after `Basic ` and save it as the `BASIC_TOKEN_US` repository secret in GitHub under **Settings → Secrets and variables → Actions**.
+
 Required configuration:
 
 - `HOT_SPICY_PRODUCT_CODES`: comma-separated Hot 'n Spicy McChicken outage product code list for the US market.

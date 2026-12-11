@@ -38,6 +38,7 @@ export interface UsPlaces {
 export interface SearchLookupResult {
   kind: 'postalCode' | 'city';
   label: string;
+  inputValue?: string;
   lat: number;
   lng: number;
 }

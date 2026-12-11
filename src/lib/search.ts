@@ -10,29 +10,55 @@ export function findZipTarget(zip: string, index: UsZips): SearchLookupResult[] 
   return point ? [{ kind: 'postalCode', label: `ZIP ${zip}`, lat: point[0], lng: point[1] }] : [];
 }
 
-export function findPlaceTargets(query: string, index: UsPlaces): SearchLookupResult[] {
+export function findPlaceTargets(query: string, index: UsPlaces, suggest = false): SearchLookupResult[] {
   const [town, region = '', stateName = ''] = query.split(',').map(normalizeName);
   const state = stateName || region;
   const county = stateName ? region : '';
-  const matches = index.places.filter(([name, code, countyName]) => (
-    normalizeName(name) === town
-    && (!state || normalizeName(code) === state || normalizeName(index.states[code]) === state)
-    && (!county || normalizeName(countyName) === county || normalizeName(`${countyName} County`) === county)
-  ));
+  const useStatePrefix = suggest && !Object.hasOwn(index.states, state.toUpperCase());
+  const exactMatches: UsPlaces['places'] = [];
+  const prefixMatches: UsPlaces['places'] = [];
+  for (const place of index.places) {
+    const [name, code, countyName] = place;
+    const normalizedName = normalizeName(name);
+    if (normalizedName !== town && (!suggest || !normalizedName.startsWith(town))) {
+      continue;
+    }
+    const normalizedState = normalizeName(index.states[code]);
+    if (state && normalizeName(code) !== state && normalizedState !== state
+      && (!useStatePrefix || !normalizedState.startsWith(state))) {
+      continue;
+    }
+    if (county && normalizeName(countyName) !== county && normalizeName(`${countyName} County`) !== county) {
+      continue;
+    }
+    (normalizedName === town ? exactMatches : prefixMatches).push(place);
+  }
 
-  return matches.map(([name, code, countyName, lat, lng]) => ({
-    kind: 'city',
-    label: matches.length > 1 && countyName ? `${name}, ${code} (${countyName})` : `${name}, ${code}`,
-    lat,
-    lng
-  }));
+  const matches = suggest ? [...exactMatches, ...prefixMatches].slice(0, 8) : exactMatches;
+  return matches.map((place) => {
+    const [name, code, countyName, lat, lng] = place;
+    const sameTown = matches.some((other) => other !== place && other[0] === name);
+    const sameState = sameTown && matches.some((other) => other !== place && other[0] === name && other[1] === code);
+    return {
+      kind: 'city',
+      label: sameTown && countyName ? `${name}, ${code} (${countyName})` : `${name}, ${code}`,
+      inputValue: sameState && countyName ? `${name}, ${countyName}, ${code}` : `${name}, ${code}`,
+      lat,
+      lng
+    };
+  });
 }
 
 export function createLocationSearch() {
   const placeIndexes = new Map<string, Promise<UsPlaces>>();
   let zipIndex: Promise<UsZips> | undefined;
 
-  return async (query: string): Promise<SearchLookupResult[]> => {
+  return async (query: string, mode?: 'suggest'): Promise<SearchLookupResult[]> => {
+    const suggest = mode === 'suggest';
+    const town = normalizeName(query.split(',')[0]);
+    if (suggest && (town.length < 2 || !/\p{L}/u.test(town))) {
+      return [];
+    }
     const zip = query.trim().match(/^(\d{5})(?:-\d{4})?$/)?.[1];
     if (zip) {
       zipIndex ??= fetchUsZips().catch((error) => {
@@ -42,7 +68,7 @@ export function createLocationSearch() {
       return findZipTarget(zip, await zipIndex);
     }
 
-    const initial = normalizeName(query.split(',')[0])[0];
+    const initial = town[0];
     if (!initial) {
       return [];
     }
@@ -55,6 +81,6 @@ export function createLocationSearch() {
       });
       placeIndexes.set(shard, index);
     }
-    return findPlaceTargets(query, await index);
+    return findPlaceTargets(query, await index, suggest);
   };
 }

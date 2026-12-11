@@ -158,4 +158,29 @@ describe('App', () => {
     expect(await screen.findByText('773 mi')).toBeInTheDocument();
     expect(map).toHaveAttribute('data-reference-lat', '42.1015');
   });
+
+  it('offers town suggestions and lets a keyboard or pointer selection set the reference', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const map = await screen.findByTestId('map-view');
+    const input = screen.getByRole('combobox', { name: /ZIP code or City, State/i });
+
+    await user.type(input, 'Mon');
+    expect(await screen.findByRole('option', { name: 'Monowi, NE' })).toBeInTheDocument();
+    expect(map).not.toHaveAttribute('data-reference-lat');
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(input).toHaveValue('Monowi, NE');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(map).toHaveAttribute('data-reference-lat', '42.82861');
+    expect(screen.getByText('549 mi')).toBeInTheDocument();
+
+    await user.clear(input);
+    await user.type(input, 'Spri, Ma');
+    const springfield = await screen.findByRole('option', { name: 'Springfield, MA' });
+    expect(screen.queryByRole('option', { name: /Springfield, IL/ })).not.toBeInTheDocument();
+    await user.click(springfield);
+    expect(input).toHaveValue('Springfield, MA');
+    expect(map).toHaveAttribute('data-reference-lat', '42.1015');
+    expect(screen.getByText('773 mi')).toBeInTheDocument();
+  });
 });

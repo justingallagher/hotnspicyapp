@@ -115,6 +115,14 @@ export default function App() {
     setSearchMatches([]);
   }
 
+  function handleSelectMatch(result: SearchLookupResult) {
+    locationRequestId.current += 1;
+    setIsLocating(false);
+    setIsSearching(false);
+    setQuery(result.inputValue ?? result.label);
+    applySearchMatch(result);
+  }
+
   async function handleSearchSubmit() {
     const requestId = ++locationRequestId.current;
     setIsLocating(false);
@@ -219,7 +227,8 @@ export default function App() {
             onSubmit={handleSearchSubmit}
             onLocate={handleLocate}
             matches={searchMatches}
-            onSelectMatch={applySearchMatch}
+            suggestTowns={searchLocation}
+            onSelectMatch={handleSelectMatch}
             statusMessage={statusMessage}
             locationSupported={locationSupported}
           />

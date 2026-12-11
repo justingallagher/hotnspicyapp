@@ -1,4 +1,5 @@
-import { FormEvent } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { FormEvent, KeyboardEvent } from 'react';
 import type { SearchLookupResult } from '../types/contracts';
 
 interface SearchPanelProps {
@@ -7,9 +8,16 @@ interface SearchPanelProps {
   onSubmit: () => void;
   onLocate: () => void;
   matches: SearchLookupResult[];
+  suggestTowns: (query: string, mode: 'suggest') => Promise<SearchLookupResult[]>;
   onSelectMatch: (match: SearchLookupResult) => void;
   statusMessage: string;
   locationSupported: boolean;
+}
+
+function optionLabel(match: SearchLookupResult, options: SearchLookupResult[]) {
+  return options.some((other) => other !== match && other.label === match.label)
+    ? `${match.label} (${match.lat.toFixed(4)}, ${match.lng.toFixed(4)})`
+    : match.label;
 }
 
 export default function SearchPanel({
@@ -18,12 +26,76 @@ export default function SearchPanel({
   onSubmit,
   onLocate,
   matches,
+  suggestTowns,
   onSelectMatch,
   statusMessage,
   locationSupported
 }: SearchPanelProps) {
+  const inputId = useId();
+  const listId = `${inputId}-towns`;
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [suggestions, setSuggestions] = useState<SearchLookupResult[]>([]);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const activeOption = useRef<HTMLLIElement | null>(null);
+  const isExpanded = showSuggestions && suggestions.length > 0;
+
+  useEffect(() => {
+    if (!showSuggestions) {
+      return;
+    }
+
+    let canceled = false;
+    const timer = window.setTimeout(() => {
+      void suggestTowns(query, 'suggest').then((results) => {
+        if (!canceled) {
+          setSuggestions(results);
+        }
+      }).catch(() => {
+        // A failed suggestion request can be retried by submitting the search.
+      });
+    }, 120);
+
+    return () => {
+      canceled = true;
+      window.clearTimeout(timer);
+    };
+  }, [query, showSuggestions, suggestTowns]);
+
+  useEffect(() => {
+    activeOption.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeIndex]);
+
+  function closeSuggestions() {
+    setShowSuggestions(false);
+    setSuggestions([]);
+    setActiveIndex(-1);
+  }
+
+  function chooseSuggestion(match: SearchLookupResult) {
+    closeSuggestions();
+    onSelectMatch(match);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Escape') {
+      closeSuggestions();
+    } else if (isExpanded && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      setActiveIndex((current) => {
+        if (event.key === 'ArrowDown') {
+          return (current + 1) % suggestions.length;
+        }
+        return current <= 0 ? suggestions.length - 1 : current - 1;
+      });
+    } else if (event.key === 'Enter' && isExpanded && activeIndex >= 0) {
+      event.preventDefault();
+      chooseSuggestion(suggestions[activeIndex]);
+    }
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    closeSuggestions();
     onSubmit();
   }
 
@@ -36,15 +108,46 @@ export default function SearchPanel({
       </p>
 
       <form className="search-form" onSubmit={handleSubmit}>
-        <label className="field">
-          <span>ZIP code or City, State</span>
+        <div className="field location-field">
+          <label htmlFor={inputId}><span>ZIP code or City, State</span></label>
           <input
+            id={inputId}
             value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
+            onChange={(event) => {
+              setSuggestions([]);
+              setActiveIndex(-1);
+              setShowSuggestions(true);
+              onQueryChange(event.target.value);
+            }}
+            onFocus={() => setShowSuggestions(true)}
+            onBlur={closeSuggestions}
+            onKeyDown={handleKeyDown}
             placeholder="60607 or Chicago, IL"
-            aria-label="ZIP code or City, State"
+            autoComplete="off"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={isExpanded}
+            aria-controls={isExpanded ? listId : undefined}
+            aria-activedescendant={isExpanded && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
           />
-        </label>
+          {isExpanded && (
+            <ul className="town-suggestions" id={listId} role="listbox" aria-label="Town suggestions">
+              {suggestions.map((match, index) => (
+                <li
+                  key={`${match.label}-${match.lat}-${match.lng}`}
+                  id={`${listId}-${index}`}
+                  ref={activeIndex === index ? activeOption : undefined}
+                  role="option"
+                  aria-selected={activeIndex === index}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => chooseSuggestion(match)}
+                >
+                  {optionLabel(match, suggestions)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
 
         <div className="search-actions">
           <button className="primary-button" type="submit">
@@ -68,9 +171,7 @@ export default function SearchPanel({
             <option value="" disabled>Select a town</option>
             {matches.map((match, index) => (
               <option key={`${match.label}-${match.lat}-${match.lng}`} value={index}>
-                {matches.some((other) => other !== match && other.label === match.label)
-                  ? `${match.label} (${match.lat.toFixed(4)}, ${match.lng.toFixed(4)})`
-                  : match.label}
+                {optionLabel(match, matches)}
               </option>
             ))}
           </select>

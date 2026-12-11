@@ -24,7 +24,7 @@ describe('nationwide search', () => {
 
   it('finds USGS towns by name and accepts a state or county qualifier', () => {
     expect(findPlaceTargets('Monowi, Nebraska', places)).toEqual([
-      { kind: 'city', label: 'Monowi, NE', lat: 42.82861, lng: -98.3298 }
+      { kind: 'city', label: 'Monowi, NE', inputValue: 'Monowi, NE', lat: 42.82861, lng: -98.3298 }
     ]);
     expect(findPlaceTargets('Springfield, Sangamon County, IL', places)).toHaveLength(1);
     expect(findPlaceTargets('Springfield', places).map((place) => place.label)).toEqual([
@@ -41,7 +41,10 @@ describe('nationwide search', () => {
     vi.stubGlobal('fetch', fetchMock);
     const search = createLocationSearch();
 
+    expect(await search('021', 'suggest')).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(await search('02108-1234')).toEqual(await search('02108'));
+    expect(await search('Mon, Ne', 'suggest')).toMatchObject([{ label: 'Monowi, NE' }]);
     expect(await search('Monowi')).toHaveLength(1);
     expect(await search('Monowi, NE')).toHaveLength(1);
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([

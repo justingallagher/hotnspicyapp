@@ -143,6 +143,38 @@ h2 {
   margin-top: 14px;
 }
 
+.location-field {
+  position: relative;
+}
+
+.town-suggestions {
+  position: absolute;
+  z-index: 1001;
+  top: 100%;
+  left: 0;
+  right: 0;
+  max-height: 17rem;
+  overflow-y: auto;
+  margin: 4px 0 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid rgba(98, 61, 40, 0.18);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 8px 20px rgba(98, 61, 40, 0.15);
+}
+
+.town-suggestions li {
+  padding: 10px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.town-suggestions li:hover,
+.town-suggestions li[aria-selected='true'] {
+  background: rgba(255, 182, 39, 0.2);
+}
+
 .search-actions {
   display: flex;
   gap: 10px;

@@ -5,6 +5,7 @@ import type { Coordinate, HotSpicyAvailabilityStore } from '../types/contracts';
 
 interface MapViewProps {
   center: Coordinate;
+  referenceLocation: Coordinate | null;
   stores: HotSpicyAvailabilityStore[];
   selectedStoreId: string | null;
   onSelectStore: (storeId: string) => void;
@@ -46,6 +47,7 @@ function popupContent(store: HotSpicyAvailabilityStore) {
 
 export default function MapView({
   center,
+  referenceLocation,
   stores,
   selectedStoreId,
   onSelectStore
@@ -96,7 +98,28 @@ export default function MapView({
     mapRef.current?.setView([center.lat, center.lng], mapRef.current.getZoom(), {
       animate: true
     });
-  }, [center.lat, center.lng]);
+  }, [center]);
+
+  const referenceLat = referenceLocation?.lat;
+  const referenceLng = referenceLocation?.lng;
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || referenceLat === undefined || referenceLng === undefined) {
+      return;
+    }
+
+    const marker = L.marker([referenceLat, referenceLng], {
+      icon: L.divIcon({ className: 'map-reference-dot', iconSize: [16, 16] }),
+      interactive: false,
+      keyboard: false,
+      title: 'Reference location'
+    }).addTo(map);
+
+    return () => {
+      marker.remove();
+    };
+  }, [referenceLat, referenceLng]);
 
   useEffect(() => {
     const markerLayer = markerLayerRef.current;
@@ -121,7 +144,7 @@ export default function MapView({
         renderer
       });
 
-      marker.bindPopup(popupContent(store));
+      marker.bindPopup(popupContent(store), { autoPan: false });
       marker.on('click', () => onSelectStoreRef.current(store.storeId));
       marker.addTo(markerLayer);
       markersByStoreIdRef.current.set(store.storeId, marker);

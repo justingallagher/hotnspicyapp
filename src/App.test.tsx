@@ -1,10 +1,12 @@
-import { render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+import type { Coordinate } from './types/contracts';
 
 vi.mock('./components/MapView', () => ({
-  default: ({ center }: { center: { lat: number; lng: number } }) => (
-    <div data-testid="map-view" data-lat={center.lat} data-lng={center.lng}>Map</div>
+  default: ({ center, referenceLocation }: { center: Coordinate; referenceLocation: Coordinate | null }) => (
+    <div data-testid="map-view" data-lat={center.lat} data-lng={center.lng} data-reference-lat={referenceLocation?.lat}>Map</div>
   )
 }));
 
@@ -68,6 +70,11 @@ const searchIndex = {
 };
 
 describe('App', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
   beforeEach(() => {
     vi.stubGlobal(
       'fetch',
@@ -111,5 +118,36 @@ describe('App', () => {
     expect(screen.getByText(/1 locations in stock/i)).toBeInTheDocument();
     expect(screen.getByTestId('map-view')).toHaveAttribute('data-lat', '41.883671');
     expect(screen.getByTestId('map-view')).toHaveAttribute('data-lng', '-87.653809');
+  });
+
+  it('tracks the reference from a search or shared location independently of store selection', async () => {
+    const user = userEvent.setup();
+    const getCurrentPosition = vi.fn<(success: PositionCallback) => void>();
+    vi.stubGlobal('navigator', { ...navigator, geolocation: { getCurrentPosition } });
+    const position = { coords: { latitude: 41.9, longitude: -87.7 } } as GeolocationPosition;
+
+    render(<App />);
+    const map = await screen.findByTestId('map-view');
+    expect(map).not.toHaveAttribute('data-reference-lat');
+
+    await user.type(screen.getByLabelText(/ZIP code or City, State/i), '60607');
+    await user.click(screen.getByRole('button', { name: 'Search Area' }));
+    expect(map).toHaveAttribute('data-reference-lat', '41.878');
+    expect(screen.getByText('1.3 mi')).toBeInTheDocument();
+
+    act(() => getCurrentPosition.mock.calls[0][0](position));
+    expect(map).toHaveAttribute('data-reference-lat', '41.878');
+
+    await user.click(screen.getByRole('button', { name: /McDonald's #1001/ }));
+    expect(map).toHaveAttribute('data-lat', '41.8846');
+    expect(map).toHaveAttribute('data-lng', '-87.6536');
+    expect(map).toHaveAttribute('data-reference-lat', '41.878');
+    expect(screen.getByText('1.3 mi')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Use My Location' }));
+    act(() => getCurrentPosition.mock.calls[1][0](position));
+    expect(map).toHaveAttribute('data-reference-lat', '41.9');
+    expect(map).toHaveAttribute('data-lat', '41.9');
+    expect(screen.getByText('2.6 mi')).toBeInTheDocument();
   });
 });

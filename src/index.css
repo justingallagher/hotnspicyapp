@@ -260,6 +260,14 @@ h2 {
   overflow: hidden;
 }
 
+.map-reference-dot {
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #1769e0;
+  box-shadow: 0 0 0 2px rgb(23 105 224 / 30%);
+}
+
 .store-marker {
   display: block;
   width: 16px;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import MapView from './components/MapView';
 import ResultsList from './components/ResultsList';
 import SearchPanel from './components/SearchPanel';
@@ -18,18 +18,18 @@ const DEFAULT_CENTER: Coordinate = {
 function locationStatusCopy(
   isLoading: boolean,
   locationError: string | null,
-  activeCenterLabel: string | null
+  referenceLabel: string | null
 ) {
   if (isLoading) {
     return 'Trying to center the map on your current location.';
   }
 
-  if (activeCenterLabel) {
-    return `Centered on ${activeCenterLabel}.`;
-  }
-
   if (locationError) {
     return locationError;
+  }
+
+  if (referenceLabel) {
+    return `Showing results near ${referenceLabel}.`;
   }
 
   return 'Allow location access for nearby results, or search by ZIP / City, State.';
@@ -43,9 +43,10 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [isLocating, setIsLocating] = useState(true);
   const [locationError, setLocationError] = useState<string | null>(null);
-  const [activeCenter, setActiveCenter] = useState<Coordinate>(DEFAULT_CENTER);
-  const [activeCenterLabel, setActiveCenterLabel] = useState<string | null>(null);
+  const [reference, setReference] = useState<(Coordinate & { label: string }) | null>(null);
+  const [storeFocus, setStoreFocus] = useState<Coordinate | null>(null);
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(null);
+  const locationRequestId = useRef(0);
 
   const locationSupported = typeof navigator !== 'undefined' && 'geolocation' in navigator;
 
@@ -63,6 +64,33 @@ export default function App() {
       });
   }, []);
 
+  const locate = useCallback((failureMessage: string, options?: PositionOptions) => {
+    const requestId = ++locationRequestId.current;
+    setIsLocating(true);
+    setLocationError(null);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        if (requestId !== locationRequestId.current) {
+          return;
+        }
+        const coordinates = {
+          lat: position.coords.latitude,
+          lng: position.coords.longitude
+        };
+        setReference({ ...coordinates, label: 'your current location' });
+        setStoreFocus(null);
+        setIsLocating(false);
+      },
+      () => {
+        if (requestId === locationRequestId.current) {
+          setLocationError(failureMessage);
+          setIsLocating(false);
+        }
+      },
+      options
+    );
+  }, []);
+
   useEffect(() => {
     if (!locationSupported) {
       setIsLocating(false);
@@ -70,29 +98,14 @@ export default function App() {
       return;
     }
 
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setActiveCenter({
-          lat: position.coords.latitude,
-          lng: position.coords.longitude
-        });
-        setActiveCenterLabel('your current location');
-        setIsLocating(false);
-      },
-      () => {
-        setLocationError('Location access was denied. Search by ZIP or City, State to re-center the map.');
-        setIsLocating(false);
-      },
-      {
-        enableHighAccuracy: true,
-        maximumAge: 60_000,
-        timeout: 8_000
-      }
-    );
-  }, [locationSupported]);
+    locate('Location access was denied. Search by ZIP or City, State to re-center the map.', {
+      enableHighAccuracy: true,
+      maximumAge: 60_000,
+      timeout: 8_000
+    });
+  }, [locationSupported, locate]);
 
   const stores = dataset?.stores ?? [];
-  const distanceOrigin = activeCenterLabel ? activeCenter : null;
 
   function handleSearchSubmit() {
     if (!searchIndex) {
@@ -106,11 +119,10 @@ export default function App() {
       return;
     }
 
-    setActiveCenter({
-      lat: result.lat,
-      lng: result.lng
-    });
-    setActiveCenterLabel(result.label);
+    locationRequestId.current += 1;
+    setIsLocating(false);
+    setReference(result);
+    setStoreFocus(null);
     setLocationError(null);
   }
 
@@ -119,38 +131,15 @@ export default function App() {
       return;
     }
 
-    setIsLocating(true);
-    setLocationError(null);
-
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setActiveCenter({
-          lat: position.coords.latitude,
-          lng: position.coords.longitude
-        });
-        setActiveCenterLabel('your current location');
-        setIsLocating(false);
-      },
-      () => {
-        setLocationError('Unable to get your location right now. Try again or search manually.');
-        setIsLocating(false);
-      }
-    );
+    locate('Unable to get your location right now. Try again or search manually.');
   }
 
   const handleSelectStore = useCallback((storeId: string) => {
     setSelectedStoreId(storeId);
-
     const store = stores.find((candidate) => candidate.storeId === storeId);
-    if (!store) {
-      return;
+    if (store) {
+      setStoreFocus({ lat: store.lat, lng: store.lng });
     }
-
-    setActiveCenter({
-      lat: store.lat,
-      lng: store.lng
-    });
-    setActiveCenterLabel(`${store.city}, ${store.state}`);
   }, [stores]);
 
   if (status === 'loading') {
@@ -177,7 +166,7 @@ export default function App() {
     );
   }
 
-  const statusMessage = locationStatusCopy(isLocating, locationError, activeCenterLabel);
+  const statusMessage = locationStatusCopy(isLocating, locationError, reference?.label ?? null);
   const generatedDate = new Date(dataset.generatedAt).toLocaleString();
 
   return (
@@ -207,7 +196,7 @@ export default function App() {
           />
           <ResultsList
             stores={stores}
-            origin={distanceOrigin}
+            origin={reference}
             selectedStoreId={selectedStoreId}
             onSelectStore={handleSelectStore}
           />
@@ -215,7 +204,8 @@ export default function App() {
 
         <div className="map-column">
           <MapView
-            center={activeCenter}
+            center={storeFocus ?? reference ?? DEFAULT_CENTER}
+            referenceLocation={reference}
             stores={stores}
             selectedStoreId={selectedStoreId}
             onSelectStore={handleSelectStore}

@@ -8,6 +8,7 @@ interface SearchPanelProps {
   onSubmit: () => void;
   onLocate: () => void;
   matches: SearchLookupResult[];
+  onDismissMatches: () => void;
   suggestTowns: (query: string, mode: 'suggest') => Promise<SearchLookupResult[]>;
   onSelectMatch: (match: SearchLookupResult) => void;
   statusMessage: string;
@@ -26,6 +27,7 @@ export default function SearchPanel({
   onSubmit,
   onLocate,
   matches,
+  onDismissMatches,
   suggestTowns,
   onSelectMatch,
   statusMessage,
@@ -36,8 +38,11 @@ export default function SearchPanel({
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestions, setSuggestions] = useState<SearchLookupResult[]>([]);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const input = useRef<HTMLInputElement | null>(null);
   const activeOption = useRef<HTMLLIElement | null>(null);
-  const isExpanded = showSuggestions && suggestions.length > 0;
+  const hasMatches = matches.length > 0;
+  const options = hasMatches ? matches : suggestions;
+  const isExpanded = hasMatches || (showSuggestions && suggestions.length > 0);
 
   useEffect(() => {
     if (!showSuggestions) {
@@ -65,10 +70,19 @@ export default function SearchPanel({
     activeOption.current?.scrollIntoView?.({ block: 'nearest' });
   }, [activeIndex]);
 
+  useEffect(() => {
+    if (hasMatches) {
+      input.current?.focus();
+    }
+  }, [hasMatches]);
+
   function closeSuggestions() {
     setShowSuggestions(false);
     setSuggestions([]);
     setActiveIndex(-1);
+    if (hasMatches) {
+      onDismissMatches();
+    }
   }
 
   function chooseSuggestion(match: SearchLookupResult) {
@@ -83,13 +97,13 @@ export default function SearchPanel({
       event.preventDefault();
       setActiveIndex((current) => {
         if (event.key === 'ArrowDown') {
-          return (current + 1) % suggestions.length;
+          return (current + 1) % options.length;
         }
-        return current <= 0 ? suggestions.length - 1 : current - 1;
+        return current <= 0 ? options.length - 1 : current - 1;
       });
     } else if (event.key === 'Enter' && isExpanded && activeIndex >= 0) {
       event.preventDefault();
-      chooseSuggestion(suggestions[activeIndex]);
+      chooseSuggestion(options[activeIndex]);
     }
   }
 
@@ -112,6 +126,7 @@ export default function SearchPanel({
           <label htmlFor={inputId}><span>ZIP code or City, State</span></label>
           <input
             id={inputId}
+            ref={input}
             value={query}
             onChange={(event) => {
               setSuggestions([]);
@@ -119,7 +134,7 @@ export default function SearchPanel({
               setShowSuggestions(true);
               onQueryChange(event.target.value);
             }}
-            onFocus={() => setShowSuggestions(true)}
+            onFocus={() => setShowSuggestions(!hasMatches)}
             onBlur={closeSuggestions}
             onKeyDown={handleKeyDown}
             placeholder="60607 or Chicago, IL"
@@ -132,7 +147,7 @@ export default function SearchPanel({
           />
           {isExpanded && (
             <ul className="town-suggestions" id={listId} role="listbox" aria-label="Town suggestions">
-              {suggestions.map((match, index) => (
+              {options.map((match, index) => (
                 <li
                   key={`${match.label}-${match.lat}-${match.lng}`}
                   id={`${listId}-${index}`}
@@ -142,7 +157,7 @@ export default function SearchPanel({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => chooseSuggestion(match)}
                 >
-                  {optionLabel(match, suggestions)}
+                  {optionLabel(match, options)}
                 </li>
               ))}
             </ul>
@@ -164,21 +179,7 @@ export default function SearchPanel({
         </div>
       </form>
 
-      {matches.length > 0 ? (
-        <label className="field">
-          <span>Choose a matching town</span>
-          <select defaultValue="" onChange={(event) => onSelectMatch(matches[Number(event.target.value)])}>
-            <option value="" disabled>Select a town</option>
-            {matches.map((match, index) => (
-              <option key={`${match.label}-${match.lat}-${match.lng}`} value={index}>
-                {optionLabel(match, matches)}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : (
-        <p className="status-copy" role="status">{statusMessage}</p>
-      )}
+      <p className="status-copy" role="status">{statusMessage}</p>
     </section>
   );
 }

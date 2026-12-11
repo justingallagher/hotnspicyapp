@@ -227,6 +227,7 @@ export default function App() {
             onSubmit={handleSearchSubmit}
             onLocate={handleLocate}
             matches={searchMatches}
+            onDismissMatches={() => setSearchMatches([])}
             suggestTowns={searchLocation}
             onSelectMatch={handleSelectMatch}
             statusMessage={statusMessage}

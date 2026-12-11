@@ -3,8 +3,10 @@ import type { UsPlaces } from '../types/contracts';
 import { createLocationSearch, findPlaceTargets, findZipTarget } from './search';
 
 const places: UsPlaces = {
-  states: { IL: 'Illinois', MA: 'Massachusetts', NE: 'Nebraska' },
+  states: { IL: 'Illinois', MA: 'Massachusetts', NE: 'Nebraska', NH: 'New Hampshire' },
   places: [
+    ['Amherst', 'NH', 'Hillsborough', 42.8615, -71.6253],
+    ['New Boston', 'NH', 'Hillsborough', 42.9762, -71.6933],
     ['Monowi', 'NE', 'Boyd', 42.82861, -98.3298],
     ['Springfield', 'IL', 'Sangamon', 39.7817, -89.6501],
     ['Springfield', 'MA', 'Hampden', 42.1015, -72.5898]
@@ -51,5 +53,13 @@ describe('nationwide search', () => {
       expect.stringMatching(/\/data\/us-zcta\.v1\.json$/),
       expect.stringMatching(/\/data\/us-places\.v1\/m\.json$/)
     ]);
+  });
+
+  it('accepts state abbreviations and full names without a comma', () => {
+    expect(findPlaceTargets('Amherst nh', places)).toEqual(findPlaceTargets('Amherst, NH', places));
+    expect(findPlaceTargets('New Boston New Hampshire', places)).toMatchObject([{ label: 'New Boston, NH' }]);
+    expect(findPlaceTargets('New Boston', places)).toMatchObject([{ label: 'New Boston, NH' }]);
+    expect(findPlaceTargets('Amh nh', places, true)).toMatchObject([{ label: 'Amherst, NH' }]);
+    expect(findPlaceTargets('Amherst MA', places)).toEqual([]);
   });
 });

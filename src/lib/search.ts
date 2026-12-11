@@ -10,10 +10,7 @@ export function findZipTarget(zip: string, index: UsZips): SearchLookupResult[] 
   return point ? [{ kind: 'postalCode', label: `ZIP ${zip}`, lat: point[0], lng: point[1] }] : [];
 }
 
-export function findPlaceTargets(query: string, index: UsPlaces, suggest = false): SearchLookupResult[] {
-  const [town, region = '', stateName = ''] = query.split(',').map(normalizeName);
-  const state = stateName || region;
-  const county = stateName ? region : '';
+function matchPlaces(town: string, state: string, county: string, index: UsPlaces, suggest: boolean): SearchLookupResult[] {
   const useStatePrefix = suggest && !Object.hasOwn(index.states, state.toUpperCase());
   const exactMatches: UsPlaces['places'] = [];
   const prefixMatches: UsPlaces['places'] = [];
@@ -47,6 +44,30 @@ export function findPlaceTargets(query: string, index: UsPlaces, suggest = false
       lng
     };
   });
+}
+
+export function findPlaceTargets(query: string, index: UsPlaces, suggest = false): SearchLookupResult[] {
+  const [town, region = '', stateName = ''] = query.split(',').map(normalizeName);
+  const direct = matchPlaces(town, stateName || region, stateName ? region : '', index, suggest);
+  if (direct.length > 0 || query.includes(',')) {
+    return direct;
+  }
+
+  // Keep multiword town names intact unless a trailing state makes a valid match.
+  const words = query.trim().split(/\s+/);
+  for (let split = 1; split < words.length; split += 1) {
+    const state = normalizeName(words.slice(split).join(' '));
+    const isState = Object.hasOwn(index.states, state.toUpperCase())
+      || Object.values(index.states).some((name) => normalizeName(name) === state);
+    if (isState) {
+      const matches = matchPlaces(normalizeName(words.slice(0, split).join(' ')), state, '', index, suggest);
+      if (matches.length > 0) {
+        return matches;
+      }
+    }
+  }
+
+  return [];
 }
 
 export function createLocationSearch() {

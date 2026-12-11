@@ -153,8 +153,10 @@ describe('App', () => {
     await user.clear(input);
     await user.type(input, 'Springfield');
     await user.click(submit);
-    const matches = await screen.findByRole('combobox', { name: 'Choose a matching town' });
-    await user.selectOptions(matches, 'Springfield, MA (Hampden)');
+    expect(await screen.findByRole('option', { name: 'Springfield, MA (Hampden)' })).toBeInTheDocument();
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
+    expect(input).toHaveFocus();
+    await user.keyboard('{ArrowUp}{Enter}');
     expect(await screen.findByText('773 mi')).toBeInTheDocument();
     expect(map).toHaveAttribute('data-reference-lat', '42.1015');
   });
